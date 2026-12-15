@@ -1,0 +1,122 @@
+Description: Find Qt6GuiPrivate explicitly for Qt 6.12
+The icon loader includes Qt private GUI headers. Qt 6.12 requires an
+explicit Qt6GuiPrivate package lookup to provide the target.
+Forwarded: not-needed
+Author: lichenggang <lichenggang@uniontech.com>
+Last-Update: 2026-12-15
+---
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6645cb3..b0fc845 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -24,6 +24,7 @@ set(GLIB_MINIMUM_VERSION "2.41.0") # Mime Apps new implementation
+ 
+ find_package(lxqt2-build-tools ${LXQTBT_MINIMUM_VERSION} REQUIRED)
+ find_package(Qt6 ${QT_MINIMUM_VERSION} CONFIG REQUIRED Widgets Svg Xml DBus)
++find_package(Qt6GuiPrivate ${QT_MINIMUM_VERSION} REQUIRED)
+ find_package(GLIB ${GLIB_MINIMUM_VERSION} REQUIRED COMPONENTS gobject gio gio-unix)
+ find_package(XTerm)
+ 
+diff --git a/src/xdgiconloader/CMakeLists.txt b/src/xdgiconloader/CMakeLists.txt
+index fba72e9..1bcae06 100644
+--- a/src/xdgiconloader/CMakeLists.txt
++++ b/src/xdgiconloader/CMakeLists.txt
+@@ -50,6 +50,8 @@ target_include_directories(${QTXDGX_ICONLOADER_LIBRARY_NAME}
+ )
+ 
+ target_link_libraries(${QTXDGX_ICONLOADER_LIBRARY_NAME}
++    PRIVATE
++        Qt6::GuiPrivate
+     PUBLIC
+         Qt6::Gui
+         Qt6::Svg
+diff --git a/src/xdgiconloader/xdgiconloader.cpp b/src/xdgiconloader/xdgiconloader.cpp
+index c299cca..a332e3d 100644
+--- a/src/xdgiconloader/xdgiconloader.cpp
++++ b/src/xdgiconloader/xdgiconloader.cpp
+@@ -439,7 +439,12 @@ QThemeIconInfo XdgIconLoader::findIconHelper(const QString &themeName,
+                 } else if (gSupportsSvg) {
+                     const QString svgPath = subDir + svgIconName;
+                     if (QFile::exists(svgPath)) {
+-                        std::unique_ptr<ScalableEntry> iconEntry = (followColorScheme() && theme.followsColorScheme()) ? std::make_unique<ScalableFollowsColorEntry>() : std::make_unique<ScalableEntry>();
++                        std::unique_ptr<QIconLoaderEngineEntry> iconEntry;
++                        if (followColorScheme() && theme.followsColorScheme()) {
++                            iconEntry.reset(new ScalableFollowsColorEntry);
++                        } else {
++                            iconEntry.reset(new ScalableEntry);
++                        }
+                         iconEntry->dir = dirInfo;
+                         iconEntry->filename = svgPath;
+                         info.entries.push_back(std::move(iconEntry));
+@@ -737,7 +742,8 @@ QSize XdgIconLoaderEngine::actualSize(const QSize &size, QIcon::Mode mode,
+     QIconLoaderEngineEntry *entry = entryForSize(m_info, size);
+     if (entry) {
+         const QIconDirInfo &dir = entry->dir;
+-        if (dir.type == QIconDirInfo::Scalable || dynamic_cast<ScalableEntry *>(entry))
++        if (dir.type == QIconDirInfo::Scalable || dynamic_cast<ScalableEntry *>(entry)
++            || dynamic_cast<ScalableFollowsColorEntry *>(entry))
+             return size;
+         else {
+             int dir_size = dir.size;
+diff --git a/src/xdgiconloader/xdgiconloader_p.h b/src/xdgiconloader/xdgiconloader_p.h
+index 6c5f17f..cb990a9 100644
+--- a/src/xdgiconloader/xdgiconloader_p.h
++++ b/src/xdgiconloader/xdgiconloader_p.h
+@@ -61,13 +61,14 @@
+ 
+ class XdgIconLoader;
+ 
+-struct ScalableFollowsColorEntry : public ScalableEntry
++struct ScalableFollowsColorEntry : public QIconLoaderEngineEntry
+ {
+ #if (QT_VERSION >= QT_VERSION_CHECK(6,8,0))
+     QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state, qreal scale) override;
+ #else
+     QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override;
+ #endif
++    QIcon svgIcon;
+ };
+ 
+ //class QIconLoaderEngine : public QIconEngine
+diff --git a/util/CMakeLists.txt b/util/CMakeLists.txt
+index 25fa38b..9e48687 100644
+--- a/util/CMakeLists.txt
++++ b/util/CMakeLists.txt
+@@ -41,7 +41,10 @@ target_link_libraries(qtxdg-desktop-file-start
+ )
+ 
+ target_link_libraries(qtxdg-iconfinder
+-    ${QTXDGX_ICONLOADER_LIBRARY_NAME}
++    PRIVATE
++        Qt6::GuiPrivate
++    PUBLIC
++        ${QTXDGX_ICONLOADER_LIBRARY_NAME}
+ )
+ 
+ install(TARGETS
+diff --git a/src/qtxdg/CMakeLists.txt b/src/qtxdg/CMakeLists.txt
+index edd3741..2e8e848 100644
+--- a/src/qtxdg/CMakeLists.txt
++++ b/src/qtxdg/CMakeLists.txt
+@@ -78,6 +78,8 @@ add_library(${QTXDGX_LIBRARY_NAME} SHARED
+ )
+ 
+ target_link_libraries(${QTXDGX_LIBRARY_NAME}
++    PRIVATE
++        Qt6::GuiPrivate
+     PUBLIC
+         ${QTX_LIBRARIES}
+         ${QTXDGX_ICONLOADER_LIBRARY_NAME}
+diff --git a/src/xdgiconloader/plugin/CMakeLists.txt b/src/xdgiconloader/plugin/CMakeLists.txt
+index 04564c4..1c37011 100644
+--- a/src/xdgiconloader/plugin/CMakeLists.txt
++++ b/src/xdgiconloader/plugin/CMakeLists.txt
+@@ -11,6 +11,8 @@ target_compile_definitions(${QTXDGX_ICONENGINEPLUGIN_LIBRARY_NAME}
+         "QT_NO_KEYWORDS"
+ )
+ target_link_libraries(${QTXDGX_ICONENGINEPLUGIN_LIBRARY_NAME}
++    PRIVATE
++        Qt6::GuiPrivate
+     PUBLIC
+         Qt6::Gui
+         "${QTXDGX_ICONLOADER_LIBRARY_NAME}"
